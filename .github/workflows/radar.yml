@@ -2,9 +2,14 @@ name: Radar du jour
 
 on:
   schedule:
-    # Midi heure de Paris : 11 h UTC en hiver, 10 h UTC en été (le script vérifie l'heure de Paris).
+    # Midi heure de Paris (11 h UTC en hiver, 10 h UTC en été) + créneaux de secours,
+    # car GitHub lance parfois les tâches programmées avec 1 à 2 h de retard.
+    # Le radar ne se fait qu'une fois par jour : les créneaux suivants s'arrêtent tout seuls.
     - cron: "0 10 * * *"
     - cron: "0 11 * * *"
+    - cron: "30 12 * * *"
+    - cron: "0 14 * * *"
+    - cron: "0 17 * * *"
   workflow_dispatch: {}   # bouton « Run workflow » pour actualiser à la main
 
 permissions:
@@ -19,16 +24,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - name: Est-il midi à Paris ?
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 30
+      - name: Faut-il actualiser ?
         id: heure
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$(TZ=Europe/Paris date +%H)" = "12" ]; then
+          AUJOURDHUI="Radar du $(TZ=Europe/Paris date +%d/%m/%Y)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "go=oui" >> "$GITHUB_OUTPUT"
+          elif git log -1 --format=%s -- radar.json | grep -qF "$AUJOURDHUI"; then
+            echo "Radar déjà fait aujourd'hui, rien à faire."
+          elif [ "$(TZ=Europe/Paris date +%H)" -ge 12 ]; then
             echo "go=oui" >> "$GITHUB_OUTPUT"
           else
             echo "Pas encore midi à Paris, on attend le prochain créneau."
           fi
-      - uses: actions/checkout@v4
-        if: steps.heure.outputs.go == 'oui'
       - uses: actions/setup-python@v5
         if: steps.heure.outputs.go == 'oui'
         with:
